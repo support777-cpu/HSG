@@ -1083,7 +1083,16 @@ def main():
     parser.add_argument("--start-date", required=True, help="Start date (DD/MM/YYYY)")
     parser.add_argument("--end-date", required=True, help="End date (DD/MM/YYYY)")
     parser.add_argument("--output", default="followup_output.csv", help="CSV output filename")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--only-regular",
+        action="store_true",
+        help=(
+            "Only parse regular newcomer follow-up updates; "
+            "skip midweek parsing and sheet updates."
+        ),
+    )
+    mode.add_argument(
         "--only-midweek",
         action="store_true",
         help=(
@@ -1123,10 +1132,15 @@ def main():
         )
 
     # -----------------------------------------------------------------
-    # Task 9: Integrate midweek parsing into the CLI workflow.
-    # Always attempt to parse and apply midweek updates from the same
-    # WhatsApp export, without changing the CLI interface.
+    # Midweek parsing. Skipped when --only-regular is provided.
+    # Without either flag, both passes run on the same date range.
     # -----------------------------------------------------------------
+    if args.only_regular:
+        print(
+            "Skipping midweek parsing because --only-regular was provided."
+        )
+        return
+
     midweek_updates = parse_midweek_updates_from_whatsapp_file(
         args.file,
         start_date,
