@@ -89,13 +89,13 @@ FIELD_PATTERNS = {
 #   - tolerant of optional numbering ("1. *Field*: ...")
 #   - tolerant of casing and excess whitespace
 MIDWEEK_FIELD_PATTERNS = {
-    "Newcomer ID": r"(?:\d+\.\s*)?\*?Newcomer ID\*?\s*:\s*(.*)",
+    "Newcomer ID": r"(?:\d+\.\s*)?\*?Newcomer ID\*?\s*:\s*\*?\s*(.*)",
     # Some volunteers may still use "Newcomer Name"; accept both.
-    "Name": r"(?:\d+\.\s*)?\*?(?:Name|Newcomer Name)\*?\s*:\s*(.*)",
-    "Interested in Powerhouse": r"(?:\d+\.\s*)?\*?Interested in Powerhouse\*?\s*:\s*(.*)",
-    "Powerhouse Available": r"(?:\d+\.\s*)?\*?Powerhouse Available\*?\s*:\s*(.*)",
-    "Connected to Powerhouse": r"(?:\d+\.\s*)?\*?Connected to Powerhouse\*?\s*:\s*(.*)",
-    "Update": r"(?:\d+\.\s*)?\*?Update\*?\s*:\s*(.*)",
+    "Name": r"(?:\d+\.\s*)?\*?(?:Name|Newcomer Name)\*?\s*:\s*\*?\s*(.*)",
+    "Interested in Powerhouse": r"(?:\d+\.\s*)?\*?Interested in Powerhouse\*?\s*:\s*\*?\s*(.*)",
+    "Powerhouse Available": r"(?:\d+\.\s*)?\*?Powerhouse Available\*?\s*:\s*\*?\s*(.*)",
+    "Connected to Powerhouse": r"(?:\d+\.\s*)?\*?Connected to Powerhouse\*?\s*:\s*\*?\s*(.*)",
+    "Update": r"(?:\d+\.\s*)?\*?Update\*?\s*:\s*\*?\s*(.*)",
 }
 
 # Columns that store midweek follow-up state for each newcomer.
@@ -615,6 +615,22 @@ def format_newcomer_id(n: int) -> str:
     return f"{NEWCOMER_ID_PREFIX}{n:0{NEWCOMER_ID_WIDTH}d}"
 
 
+def newcomer_id_sort_key(newcomer_id: str) -> Tuple[int, int, str]:
+    """Return a stable sort key that orders valid newcomer IDs numerically."""
+    normalized_id = normalize_unicode_spaces(newcomer_id)
+    match = re.match(
+        rf"^{NEWCOMER_ID_PREFIX}(\d+)$",
+        normalized_id,
+        re.IGNORECASE,
+    )
+    if match:
+        return (0, int(match.group(1)), normalized_id.upper())
+
+    # Keep any unexpected IDs in the report, after valid IDs, rather than
+    # dropping them silently.
+    return (1, 0, normalized_id.upper())
+
+
 def get_last_newcomer_id(sheet_path: str) -> int:
     """
     Read the newcomers sheet (if it exists) and return the highest numeric
@@ -1018,7 +1034,16 @@ def write_midweek_updates_applied_report(
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
 
-        for midweek_update, newcomer_row in matched_pairs:
+        sorted_pairs = sorted(
+            matched_pairs,
+            key=lambda pair: newcomer_id_sort_key(
+                pair[0].get("Newcomer ID")
+                or pair[1].get("Newcomer ID")
+                or ""
+            ),
+        )
+
+        for midweek_update, newcomer_row in sorted_pairs:
             # Normalize option-style fields to their canonical representations
             # (Yes / No / No update / free-text).
             normalized = interpret_midweek_options(midweek_update)
@@ -1141,8 +1166,28 @@ def main():
         )
         write_midweek_updates_applied_report(matched_pairs, report_path)
 
+        valid_applied_ids = sorted(
+            {
+                normalize_unicode_spaces(
+                    update.get("Newcomer ID")
+                    or newcomer_row.get("Newcomer ID")
+                    or ""
+                )
+                for update, newcomer_row in matched_pairs
+                if newcomer_id_sort_key(
+                    update.get("Newcomer ID")
+                    or newcomer_row.get("Newcomer ID")
+                    or ""
+                )[0] == 0
+            },
+            key=newcomer_id_sort_key,
+        )
+
         print(f"Applied {len(matched_pairs)} midweek updates to the newcomers sheet.")
         print(f"Midweek updates report written to: {report_path}")
+        if valid_applied_ids:
+            print(f"Lowest newcomer ID: {valid_applied_ids[0]}")
+            print(f"Highest newcomer ID: {valid_applied_ids[-1]}")
 
     if unmatched_midweek_updates:
         print(
